@@ -2,7 +2,7 @@
 // Compare live car-hire prices for the trip in trip.json. Read-only: it never books or sends personal details.
 const fs = require('fs'), path = require('path'), { randomUUID } = require('crypto');
 const { chromium } = require('playwright');
-const { parseDiscoverCars, parseDoYouSpain, parseAutoReisen, covered, pick, matching } = require('./lib');
+const { parseDiscoverCars, parseDoYouSpain, parseAutoReisen, covered, pick, matching, tripFromForm } = require('./lib');
 
 const eur = (n) => (n === null ? '?' : `${n.toFixed(2)}`);
 
@@ -104,21 +104,40 @@ async function search(cfg) {
   } finally { await browser.close(); }
 }
 
+// Print the report, and show it on the run's page when running on GitHub.
+function publish(text) {
+  console.log(text);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n');
+}
+const cell = (s) => String(s).replace(/[|<>\n]/g, ' ');
+
 async function main() {
-  const cfgPath = process.argv[2] ?? path.join(__dirname, 'trip.json');
-  if (!fs.existsSync(cfgPath)) { console.error(`Missing ${cfgPath}: copy trip.example.json to trip.json.`); process.exit(2); }
-  const cfg = JSON.parse(fs.readFileSync(cfgPath));
+  let cfg;
+  if (process.env.PICKUP_DATE !== undefined) {
+    try { cfg = tripFromForm(process.env); } catch (e) {
+      publish(`# Please check the form\n\n${e.message.replace(/[<>|`]/g, '')}\n`);
+      process.exit(2);
+    }
+  } else {
+    const cfgPath = process.argv[2] ?? path.join(__dirname, 'trip.json');
+    if (!fs.existsSync(cfgPath)) { console.error(`Missing ${cfgPath}: copy trip.example.json to trip.json.`); process.exit(2); }
+    cfg = JSON.parse(fs.readFileSync(cfgPath));
+  }
   const outDir = path.join(__dirname, 'results');
   const runs = await search(cfg);
-  const out = [`# Car hire report, ${new Date().toISOString().slice(0, 16)}Z`, '', `Budget ${cfg.budget} ${cfg.currency}. Prices are totals.`];
+  const wants = [cfg.automatic ? 'automatic' : 'any gearbox', cfg.zeroExcess !== false ? 'zero excess' : 'any cover'].join(', ');
+  const out = ['# Car hire prices, Tenerife South airport', '', `Checked ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC. Totals in ${cfg.currency}. Budget ${cfg.budget}. Filters: ${wants}.`];
+  const row = (first, o, total = o.price) => `| ${first} | **${eur(total)}** | ${total <= cfg.budget ? 'yes' : 'over by ' + eur(total - cfg.budget)} | ${cell(o.car)}${o.automatic ? ' (auto)' : ''} | ${cell(o.supplier)} (${o.rating ?? 'n/a'}) | ${eur(o.excess)} | ${eur(o.deposit)} | ${o.freeCancel ? 'free' : 'no refund'} | ${cell(o.where)} | [${o.source}](${o.url}) |`;
+  const head = (first) => [`| ${first} | Total | In budget | Car | Supplier (rating) | Excess | Deposit | Cancel | Pick-up | Book |`, '|---|---|---|---|---|---|---|---|---|---|'];
   for (const r of runs) {
-    out.push('', `## ${r.label}: ${r.pickup} to ${r.dropoff}`, '', r.sources.map((s) => `${s.name}: ${s.error ? 'FAILED ' + s.error : s.note ?? s.count + ' offers'}`).join(' · '), '',
-      '| Need | Total | In budget | Car | Supplier (rating) | Excess | Deposit | Cancel | Pick-up | Via |', '|---|---|---|---|---|---|---|---|---|---|');
-    for (const [k, o] of [['**Best match for your filters**', matching(r.offers, cfg)[0] ?? null], ...Object.entries(pick(r.offers))]) {
-      if (!o) { out.push(`| ${k} | none found | | | | | | | | |`); continue; }
-      const total = k.startsWith('Basic +') ? covered(o) : o.price;
-      out.push(`| ${k} | ${eur(total)} | ${total <= cfg.budget ? 'yes' : 'over by ' + eur(total - cfg.budget)} | ${o.car}${o.automatic ? ' (auto)' : ''} | ${o.supplier} (${o.rating ?? 'n/a'}) | ${eur(o.excess)} | ${eur(o.deposit)} | ${o.freeCancel ? 'free' : 'no refund'} | ${o.where} | [${o.source}](${o.url}) |`);
+    const top = matching(r.offers, cfg).slice(0, 10);
+    out.push('', `## ${r.label}: ${r.pickup.replace('T', ' ')} to ${r.dropoff.replace('T', ' ')}`, '',
+      ...(top.length ? [...head('#'), ...top.map((o, i) => row(i + 1, o))] : ['No car matches your filters.']),
+      '', '**For comparison**', '', ...head('Option'));
+    for (const [k, o] of Object.entries(pick(r.offers))) {
+      if (o) out.push(row(k, o, k.startsWith('Basic +') ? covered(o) : o.price));
     }
+    out.push('', 'Sources: ' + r.sources.map((s) => `${s.name}: ${s.error ? 'FAILED ' + cell(s.error) : s.note ?? s.count + ' offers'}`).join(' · '));
   }
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'latest.json'), JSON.stringify(runs, null, 1));
@@ -129,8 +148,8 @@ async function main() {
   const hist = path.join(outDir, 'history.csv');
   if (!fs.existsSync(hist)) fs.writeFileSync(hist, 'time,best_zero_excess,supplier\n');
   fs.appendFileSync(hist, `${new Date().toISOString()},${best?.price ?? ''},${best?.supplier ?? ''}\n`);
-  console.log(out.join('\n'));
-  if (runs.some((r) => r.sources.some((s) => s.error))) process.exitCode = 1;
+  publish(out.join('\n'));
+  if (runs.every((r) => r.sources.every((s) => s.error))) process.exitCode = 1;
 }
 
 module.exports = { search };

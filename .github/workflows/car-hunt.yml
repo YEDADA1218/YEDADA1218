@@ -1,13 +1,22 @@
-name: Car price watch
+name: Car price search
+run-name: ${{ github.event_name == 'workflow_dispatch' && 'Price search' || 'Self-check' }}
 on:
-  schedule:
-    - cron: '17 */3 * * *' # every 3 hours; runs from the default branch only
   workflow_dispatch:
+    inputs:
+      pickup_date: { description: 'Pick-up date, YYYY-MM-DD (visible to anyone if this repository is public)', required: true }
+      pickup_time: { description: 'Pick-up time, 24-hour', required: true, default: '15:00' }
+      return_date: { description: 'Return date, YYYY-MM-DD', required: true }
+      return_time: { description: 'Return time, 24-hour', required: true, default: '13:00' }
+      budget: { description: 'Budget for the whole rental', required: true, default: '480' }
+      currency: { description: 'Currency', type: choice, options: [GBP, EUR, USD], default: GBP }
+      automatic: { description: 'Automatic only', type: boolean, default: true }
+      zero_excess: { description: 'Zero-excess insurance only', type: boolean, default: true }
+      driver_age: { description: 'Driver age', required: true, default: '35' }
+      residence: { description: 'Driver country code, such as GB or ES', required: true, default: 'GB' }
   push:
     paths: ['car-hunt/**', '.github/workflows/car-hunt.yml']
 permissions:
   contents: read
-concurrency: { group: 'car-hunt-${{ github.event_name }}' }
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -21,13 +30,17 @@ jobs:
       - run: npx playwright install --with-deps --only-shell chromium
       - if: github.event_name == 'push'
         run: npm test && npm run smoke
-      # The cached state holds only the last price, never trip details.
-      - if: github.event_name != 'push'
-        uses: actions/cache@v4
-        with: { path: car-hunt/state, key: 'price-${{ github.run_id }}', restore-keys: price- }
-      - if: github.event_name != 'push'
-        run: node watch.js
+      - if: github.event_name == 'workflow_dispatch'
+        name: Search prices
+        run: node hunt.js
         env:
-          TRIP_JSON: ${{ secrets.TRIP_JSON }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+          PICKUP_DATE: ${{ inputs.pickup_date }}
+          PICKUP_TIME: ${{ inputs.pickup_time }}
+          RETURN_DATE: ${{ inputs.return_date }}
+          RETURN_TIME: ${{ inputs.return_time }}
+          BUDGET: ${{ inputs.budget }}
+          CURRENCY: ${{ inputs.currency }}
+          AUTOMATIC: ${{ inputs.automatic }}
+          ZERO_EXCESS: ${{ inputs.zero_excess }}
+          DRIVER_AGE: ${{ inputs.driver_age }}
+          RESIDENCE: ${{ inputs.residence }}
