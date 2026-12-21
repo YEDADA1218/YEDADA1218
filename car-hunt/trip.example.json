@@ -1,0 +1,12 @@
+{
+  "currency": "EUR",
+  "budget": 480,
+  "pickup": "2027-02-10T15:00",
+  "dropoff": "2027-02-16T13:00",
+  "driverAge": 35,
+  "residence": "ES",
+  "locations": { "discovercars": 3865, "doyouspain": "TNF02", "autoreisen": 2 },
+  "alternatives": [
+    { "label": "Pick up next day, 13:00", "pickup": "2027-02-11T13:00" }
+  ]
+}
