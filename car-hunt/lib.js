@@ -16,7 +16,7 @@ function parseDiscoverCars(json) {
     automatic: !!o.vehicle.specifications.isAutomaticTransmission,
     price: o.price.raw,
     zeroExcess: !!o.badges.zero_excess,
-    excess: o.badges.zero_excess ? 0 : money(o.vehicleExcess?.price?.formatted),
+    excess: o.badges.zero_excess ? 0 : money(o.vehicleExcess?.price?.raw),
     deposit: o.badges.zero_deposit || o.badges.deposit_free ? 0 : money(o.depositType?.value),
     // Cost of the site's own reimbursement policy, for offers that carry an excess.
     coverAddOn: o.badges.zero_excess ? 0 : o.coverage?.total ?? null,
@@ -82,4 +82,16 @@ function pick(offers) {
   };
 }
 
-module.exports = { money, parseDiscoverCars, parseDoYouSpain, parseAutoReisen, covered, pick };
+// Offers meeting the trip's requirements, cheapest first.
+const matching = (offers, { automatic = false, zeroExcess = true } = {}) => offers
+  .filter((o) => !o.deskClosed && (!automatic || o.automatic) && (!zeroExcess || o.zeroExcess))
+  .sort((a, b) => a.price - b.price);
+
+// Whether to message the user, given this run's state and the previous one ('' on the first run).
+function decide({ price, target, note, last, manual }) {
+  const state = `${price ?? 'none'}${note ? '+note' : ''}`;
+  const hit = price !== null && price <= target;
+  return { state, hit, send: manual || state !== last };
+}
+
+module.exports = { matching, decide, money, parseDiscoverCars, parseDoYouSpain, parseAutoReisen, covered, pick };

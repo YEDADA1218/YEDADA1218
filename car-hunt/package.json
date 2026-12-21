@@ -1,0 +1,6 @@
+{
+  "name": "car-hunt",
+  "private": true,
+  "scripts": { "start": "node hunt.js", "watch": "node watch.js", "smoke": "node smoke.js", "test": "node --test" },
+  "dependencies": { "playwright": "1.63.0" }
+}

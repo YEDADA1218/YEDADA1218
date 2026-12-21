@@ -1,0 +1,33 @@
+name: Car price watch
+on:
+  schedule:
+    - cron: '17 */3 * * *' # every 3 hours; runs from the default branch only
+  workflow_dispatch:
+  push:
+    paths: ['car-hunt/**', '.github/workflows/car-hunt.yml']
+permissions:
+  contents: read
+concurrency: { group: 'car-hunt-${{ github.event_name }}' }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: car-hunt } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: car-hunt/package-lock.json }
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - if: github.event_name == 'push'
+        run: npm test && npm run smoke
+      # The cached state holds only the last price, never trip details.
+      - if: github.event_name != 'push'
+        uses: actions/cache@v4
+        with: { path: car-hunt/state, key: 'price-${{ github.run_id }}', restore-keys: price- }
+      - if: github.event_name != 'push'
+        run: node watch.js
+        env:
+          TRIP_JSON: ${{ secrets.TRIP_JSON }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
