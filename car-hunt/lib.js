@@ -87,11 +87,27 @@ const matching = (offers, { automatic = false, zeroExcess = true } = {}) => offe
   .filter((o) => !o.deskClosed && (!automatic || o.automatic) && (!zeroExcess || o.zeroExcess))
   .sort((a, b) => a.price - b.price);
 
-// Whether to message the user, given this run's state and the previous one ('' on the first run).
-function decide({ price, target, note, last, manual }) {
-  const state = `${price ?? 'none'}${note ? '+note' : ''}`;
-  const hit = price !== null && price <= target;
-  return { state, hit, send: manual || state !== last };
+// Build a trip from the GitHub form's fields (passed as environment variables).
+function tripFromForm(env) {
+  const field = (name, re, hint) => {
+    const v = (env[name] ?? '').trim();
+    if (!re.test(v)) throw new Error(`${name.toLowerCase().replace('_', ' ')}: "${v}" is not valid, use ${hint}`);
+    return v;
+  };
+  const date = /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, time = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const at = (k) => `${field(`${k}_DATE`, date, 'YYYY-MM-DD')}T${field(`${k}_TIME`, time, '24-hour HH:MM')}`;
+  const trip = {
+    currency: field('CURRENCY', /^(GBP|EUR|USD)$/, 'GBP, EUR or USD'),
+    budget: Number(field('BUDGET', /^\d+(\.\d+)?$/, 'a number')),
+    automatic: env.AUTOMATIC === 'true', zeroExcess: env.ZERO_EXCESS === 'true',
+    pickup: at('PICKUP'), dropoff: at('RETURN'),
+    driverAge: Number(field('DRIVER_AGE', /^(1[89]|[2-9]\d)$/, 'an age from 18 to 99')),
+    residence: field('RESIDENCE', /^[A-Z]{2}$/, 'a two-letter country code such as GB'),
+    locations: { discovercars: 3865, doyouspain: 'TNF02', autoreisen: 2 },
+  };
+  if (trip.dropoff <= trip.pickup) throw new Error('return must be after pick-up');
+  if (new Date(trip.pickup) < new Date()) throw new Error('pick-up is in the past');
+  return trip;
 }
 
-module.exports = { matching, decide, money, parseDiscoverCars, parseDoYouSpain, parseAutoReisen, covered, pick };
+module.exports = { matching, tripFromForm, money, parseDiscoverCars, parseDoYouSpain, parseAutoReisen, covered, pick };

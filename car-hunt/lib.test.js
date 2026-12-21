@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert');
-const { money, parseDiscoverCars, parseDoYouSpain, parseAutoReisen, pick, covered, matching, decide } = require('./lib');
+const { money, parseDiscoverCars, parseDoYouSpain, parseAutoReisen, pick, covered, matching, tripFromForm } = require('./lib');
 
 const dc = (over = {}, excess = { raw: '345.00', formatted: '€400.00 (~£345.00)' }) => ({
   badges: { zero_excess: false, zero_deposit: false }, price: { raw: 477.29 }, isFreeCancellation: true,
@@ -38,11 +38,12 @@ test('matching applies the gearbox and excess filters, cheapest first', () => {
   assert.deepEqual(matching(o, { automatic: true, zeroExcess: true }).map((x) => x.price), [20, 30]);
   assert.deepEqual(matching(o, { zeroExcess: false }).map((x) => x.price), [5, 10, 20, 30]);
 });
-test('decide messages on change, stays quiet otherwise, and flags the target', () => {
-  assert.deepEqual(decide({ price: 510, target: 480, last: '' }), { state: '510', hit: false, send: true });
-  assert.equal(decide({ price: 510, target: 480, last: '510' }).send, false);
-  assert.equal(decide({ price: 479, target: 480, last: '510' }).hit, true);
-  assert.equal(decide({ price: null, target: 480, last: 'none' }).send, false);
-  assert.equal(decide({ price: 510, target: 480, last: '510', note: true }).send, true);
-  assert.equal(decide({ price: 510, target: 480, last: '510', manual: true }).send, true);
+test('tripFromForm builds a trip and explains bad input', () => {
+  const env = { PICKUP_DATE: '2090-02-10', PICKUP_TIME: '15:00', RETURN_DATE: '2090-02-16', RETURN_TIME: '13:00', BUDGET: '480',
+    CURRENCY: 'GBP', AUTOMATIC: 'true', ZERO_EXCESS: 'false', DRIVER_AGE: '35', RESIDENCE: 'GB' };
+  const t = tripFromForm(env);
+  assert.equal(t.pickup, '2090-02-10T15:00'); assert.equal(t.automatic, true); assert.equal(t.zeroExcess, false);
+  assert.throws(() => tripFromForm({ ...env, PICKUP_DATE: '24/12/2090' }), /pickup date.*YYYY-MM-DD/);
+  assert.throws(() => tripFromForm({ ...env, RETURN_DATE: '2090-02-09' }), /after pick-up/);
+  assert.throws(() => tripFromForm({ ...env, PICKUP_DATE: '2020-02-10' }), /past/);
 });
