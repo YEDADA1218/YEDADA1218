@@ -26,7 +26,8 @@ async function discoverCars(browser, t) {
       { waitUntil: 'domcontentloaded', timeout: 30000 });
     const json = await (await wait).json();
     const cur = json.data.offers[0]?.price.formatted ?? '';
-    if (cfg.currency === 'EUR' && cur && !cur.includes('€')) throw new Error(`expected EUR, got ${cur}`);
+    const sign = { EUR: '€', GBP: '£', USD: '$' }[cfg.currency];
+    if (cur && !(sign && cur.includes(sign))) throw new Error(`expected ${cfg.currency}, got ${cur}`);
     return parseDiscoverCars(json);
   } finally { await ctx.close(); }
 }
@@ -67,9 +68,8 @@ async function doYouSpain(browser, t) {
   } finally { await ctx.close(); }
 }
 
-// AutoReisen publishes this endpoint for assistants: https://www.autoreisen.com/api/ia/ (EUR only)
+// AutoReisen publishes this endpoint for assistants: https://www.autoreisen.com/api/ia/ (always in EUR)
 async function autoReisen(browser, t) {
-  if (cfg.currency !== 'EUR') throw new Error('AutoReisen quotes in EUR only');
   const ctx = await browser.newContext();
   try {
     const o = cfg.locations.autoreisen;
@@ -80,7 +80,12 @@ async function autoReisen(browser, t) {
     });
     // Loaded as a page, not ctx.request, so it goes through the browser's proxy settings.
     const r = await (await ctx.newPage()).goto(`https://www.autoreisen.com/api/ia/v1/precios?${q}`, { timeout: 20000 });
-    return parseAutoReisen(await r.json());
+    const offers = parseAutoReisen(await r.json());
+    // Never mix currencies in the ranking: surface the euro price instead of comparing it.
+    if (offers.length && cfg.currency !== 'EUR') {
+      throw new Error(`has ${offers.length} cars from EUR ${Math.min(...offers.map((o) => o.price))}, not ranked in ${cfg.currency}`);
+    }
+    return offers;
   } finally { await ctx.close(); }
 }
 

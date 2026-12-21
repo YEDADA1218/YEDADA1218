@@ -16,7 +16,7 @@ function parseDiscoverCars(json) {
     automatic: !!o.vehicle.specifications.isAutomaticTransmission,
     price: o.price.raw,
     zeroExcess: !!o.badges.zero_excess,
-    excess: o.badges.zero_excess ? 0 : money(o.vehicleExcess?.price?.formatted),
+    excess: o.badges.zero_excess ? 0 : money(o.vehicleExcess?.price?.raw),
     deposit: o.badges.zero_deposit || o.badges.deposit_free ? 0 : money(o.depositType?.value),
     // Cost of the site's own reimbursement policy, for offers that carry an excess.
     coverAddOn: o.badges.zero_excess ? 0 : o.coverage?.total ?? null,
