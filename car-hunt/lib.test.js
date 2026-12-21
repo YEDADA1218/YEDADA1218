@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert');
-const { money, parseDiscoverCars, parseDoYouSpain, parseAutoReisen, pick, covered } = require('./lib');
+const { money, parseDiscoverCars, parseDoYouSpain, parseAutoReisen, pick, covered, matching, decide } = require('./lib');
 
 const dc = (over = {}, excess = { raw: '345.00', formatted: '€400.00 (~£345.00)' }) => ({
   badges: { zero_excess: false, zero_deposit: false }, price: { raw: 477.29 }, isFreeCancellation: true,
@@ -31,4 +31,18 @@ test('AutoReisen: sold out is an empty list, an API error throws', () => {
 test('pick ignores offers whose desk is closed at pick-up', () => {
   const o = { price: 10, zeroExcess: true, automatic: false, coverAddOn: 0 };
   assert.equal(pick([{ ...o, deskClosed: true }, { ...o, price: 20, deskClosed: false }])['Zero excess, any gearbox'].price, 20);
+});
+test('matching applies the gearbox and excess filters, cheapest first', () => {
+  const o = [[30, true, true], [10, false, true], [5, true, false], [20, true, true]]
+    .map(([price, automatic, zeroExcess]) => ({ price, automatic, zeroExcess }));
+  assert.deepEqual(matching(o, { automatic: true, zeroExcess: true }).map((x) => x.price), [20, 30]);
+  assert.deepEqual(matching(o, { zeroExcess: false }).map((x) => x.price), [5, 10, 20, 30]);
+});
+test('decide messages on change, stays quiet otherwise, and flags the target', () => {
+  assert.deepEqual(decide({ price: 510, target: 480, last: '' }), { state: '510', hit: false, send: true });
+  assert.equal(decide({ price: 510, target: 480, last: '510' }).send, false);
+  assert.equal(decide({ price: 479, target: 480, last: '510' }).hit, true);
+  assert.equal(decide({ price: null, target: 480, last: 'none' }).send, false);
+  assert.equal(decide({ price: 510, target: 480, last: '510', note: true }).send, true);
+  assert.equal(decide({ price: 510, target: 480, last: '510', manual: true }).send, true);
 });
